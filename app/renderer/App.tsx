@@ -40,7 +40,7 @@ export function App() {
     return subscribeBoardState();
   }, []);
 
-  // The templates panel is collapsed by default (reserved for a future assistant).
+  // The templates panel is collapsed by default.
   useEffect(() => {
     const p = refs.templates.current;
     if (!p) return;
@@ -82,7 +82,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app" data-testid="app">
+    <div className={`app ${window.nanologic?.platform === 'darwin' ? 'mac' : ''}`} data-testid="app">
       <MenuBar refs={refs} />
       <Toolbar />
       <div className="app-body">

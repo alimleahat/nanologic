@@ -129,9 +129,45 @@ jobs:
             EXE="$PWD/release/win-unpacked/NanoLogic.exe"
           fi
           NANOLOGIC_PACKAGED="$EXE" npx playwright test tests/e2e/packaged.spec.ts
+      - name: Check the macOS signature (ad-hoc)
+        if: runner.os == 'macOS'
+        run: |
+          for app in release/mac*/NanoLogic.app; do codesign --verify --deep --strict --verbose=2 "$app"; done
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ runner.os }}
           path: ${{ matrix.files }}
           retention-days: 7
           compression-level: 0
+
+  # Puts the installers on one GitHub release page (a pre-release named after
+  # the version in package.json), so they can be downloaded with one click.
+  release:
+    name: Publish test release
+    needs: installers
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.installers) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[installers]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}-test"
+          ls -la dist
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
+              --title "NanoLogic ${VERSION} (test build)" --notes-file docs/test-build.md
+          fi

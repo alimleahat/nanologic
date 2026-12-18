@@ -1,6 +1,28 @@
 # Progress
 
-Last updated: 17 Nov 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The one exception so far is the RTL Viewer and the Hierarchy fix below, added on request on the `rtl-viewer` branch. The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+Last updated: 18 Dec 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The exceptions so far are the RTL Viewer and Hierarchy fix, and the interface tidy-up for the test build, both added on request on the `rtl-viewer` branch. The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+
+## Interface tidy-up and test build 0.2.0 (18 Dec 2026, branch `rtl-viewer`)
+
+![Home](screenshots/interface-home.png)
+
+### What changed
+
+- **Look and feel modelled on macOS**: San Francisco type on the Mac (Inter, which is bundled and close to it, on Windows), SF Mono in the editor, Apple's system greys, hairline separators and the system blue accent. Buttons, fields, cards and tabs are rounded; filters, the Hierarchy/Files switch, RTL/Gates and the board clock speeds are segmented controls; menus are rounded and translucent with the blue highlight; dialogs open as sheets; selection rows in the sidebar are rounded, as in Finder; scroll bars are thin. The editor uses colours close to Xcode's default light theme. All of it is in the tokens in `app/renderer/theme.ts` and in `app/renderer/styles.css`; no test hooks changed.
+- **Mac window**: the title bar is hidden and the window buttons sit in NanoLogic's own menu bar, which can be dragged to move the window, as in Apple's own apps.
+- **Home tab**: the "usual flow" list is gone; shorter text, larger title, "Get started", "Examples" and "Recent". Example names are now *DE10-Lite Starter*, *Basys 3 Starter* and *Traffic Light Controller*.
+- **Test build**: version 0.2.0. The Mac app is now ad-hoc signed after packaging (`scripts/adhoc-sign.cjs`), so a downloaded copy opens via System Settings > Privacy & Security > Open Anyway instead of being reported as damaged on Apple silicon. CI checks the signature. A commit marked `[installers]` now also publishes the macOS (Apple silicon and Intel) and Windows installers on a GitHub pre-release, `v<version>-test`, with install notes from `docs/test-build.md`.
+- **Checked**: typecheck, 93 unit tests, 12 end-to-end tests, the packaged Linux app and its smoke test. No file in the packaged app mentions Claude or Anthropic.
+
+### Not done
+
+- The installers are still not signed with an Apple Developer ID or a Windows certificate, so both systems ask once before the first launch (steps in `docs/test-build.md`).
+- Dark mode is not supported yet; the app always uses the light appearance.
+- The Mac title-bar change can only be checked on a Mac; the macOS CI jobs run the end-to-end tests and the packaged app on it.
+
+| | |
+|---|---|
+| ![Editor](screenshots/interface-editor.png) | ![Virtual board](screenshots/interface-board.png) |
 
 ## RTL Viewer and Hierarchy fix (17 Nov 2026, branch `rtl-viewer`)
 
@@ -18,7 +40,7 @@ Last updated: 17 Nov 2026. **Feature freeze**: from now on only fixes from the l
 - **Highlighting**: click a wire, pin or block. Everything connected stays black and the rest fades. The bar at the bottom says what it is, e.g. `Signal CLK_1Hz (1 bit) · from Instance clkdiv of ClockDivider · 1 load`.
 - **Jump to source**: double-click a register, gate, multiplexer, operator or wire to open its line in the editor (from Yosys's `src` attributes, e.g. register `phase` → `rtl/CoreLogic.v` line 50). Pins go to their declaration.
 - **Offline**: the netlist comes from the bundled Yosys (`hierarchy`, `proc -norom`, `opt_clean`; plus `techmap` for the gate view) in the existing toolchain worker. The layout runs in its own web worker with elkjs, which is bundled. The traffic light builds in about 1 s; laying out a module takes 10-250 ms in the RTL view, and 0.6 s for the largest gate view (ClockDivider, 396 symbols).
-- **Style**: black on white with the existing theme tokens; colour is not used.
+- **Style**: black on white with the theme tokens; colour is not used in the schematic.
 - **Licences**: elkjs 0.11.1 is EPL-2.0 and is recorded in `docs/licences.md`, shipped as `resources/licences/elkjs-EPL-2.0.md` and mentioned in the About box. netlistsvg was evaluated (MIT, but unmaintained since 2022 and static SVG only) and not used; the reasons are in `docs/licences.md`.
 - **Tests**: `tests/unit/rtl-viewer.test.ts` (11 tests) checks the viewer's netlist for the starter example and all 14 traffic-light modules: module list, every port with its width, instances, the top-level wiring, CoreLogic's registers, adder and multiplexers, that the gate view contains only AND/OR/XOR/NOT and flip-flops, that every instance's pins match its module, and that every module lays out with all wires routed and no overlapping symbols. `tests/e2e/rtl-viewer.spec.ts` opens the viewer from the menu, highlights a wire, zooms, drills into `core` and back, double-clicks a register to reach its line, switches to the gate view, and opens `Counter1` from the Hierarchy tab. It also checks that the hierarchy appears before Analysis finishes and follows a saved edit. The packaged-app test now opens the RTL Viewer too. Its screenshots are saved as CI artifacts (`screenshots-linux`, and the macOS/Windows ones on pull-request runs): `test-results/screenshots/<os>-10-rtl-viewer-top.png` to `<os>-14-rtl-viewer-from-hierarchy.png`, plus `<os>-packaged-rtl-viewer.png`.
 

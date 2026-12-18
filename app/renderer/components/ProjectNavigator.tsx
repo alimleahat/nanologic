@@ -63,8 +63,8 @@ export function ProjectNavigator() {
   const setTab = (t: 'hierarchy' | 'files') => store.set({ navigatorTab: t });
 
   return (
-    <div className="panel" data-testid="project-navigator">
-      <div className="panel-header" style={{ padding: 0 }}>
+    <div className="panel sidebar" data-testid="project-navigator">
+      <div className="panel-header" style={{ justifyContent: 'center' }}>
         <div className="subtabs">
           <button className={`subtab ${tab === 'hierarchy' ? 'active' : ''}`} onClick={() => setTab('hierarchy')} data-testid="nav-hierarchy">
             Hierarchy

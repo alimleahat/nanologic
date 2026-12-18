@@ -1,7 +1,7 @@
 {
   "name": "nanologic",
   "productName": "NanoLogic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Verilog editor, simulator and virtual DE10-Lite board for students, with export to Intel Quartus Prime Lite 17.1.",
   "author": "Ali Mleahat",
   "license": "UNLICENSED",
@@ -57,6 +57,7 @@
       "buildResources": "build"
     },
     "asar": false,
+    "afterPack": "scripts/adhoc-sign.cjs",
     "files": [
       "out/**",
       "!out/**/*.map",
