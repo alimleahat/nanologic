@@ -416,7 +416,8 @@ export async function runSimulation(testbench: string, maxTimeNs: number) {
   try {
     const r = await api().simulate(s.project.dir, store.get().project!.project, testbench, maxTimeNs, unsavedTexts());
     replaceMessages(['simulation'], r.messages);
-    setTask('simulation', r.ok ? 'passed' : 'failed');
+    // The task is only marked done once its waveform tab is open, so the tab
+    // cannot appear later on top of whatever the user opened next.
     if (r.vcd) {
       setStatus('Loading waveform...');
       const vcd = await parseVcdInWorker(r.vcd);
@@ -429,6 +430,7 @@ export async function runSimulation(testbench: string, maxTimeNs: number) {
         active: id,
       }));
     }
+    setTask('simulation', r.ok ? 'passed' : 'failed');
     setStatus(`Simulation ${r.ok ? (r.endReason === 'max-time' ? 'stopped at the maximum time' : 'finished') : 'failed'} (${(r.durationMs / 1000).toFixed(1)} s)`);
   } catch (e) {
     setTask('simulation', 'failed');
