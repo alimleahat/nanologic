@@ -4,6 +4,7 @@ import { saveDoc, updateDocText } from '../state/actions';
 import { useStore, type Doc } from '../state/store';
 import { setActiveEditor } from './activeEditor';
 import { monaco } from './monacoSetup';
+import { tokens } from '../theme';
 
 type EditorDoc = Extract<Doc, { kind: 'editor' }>;
 
@@ -70,7 +71,7 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
         onMount={onMount}
         onChange={(v) => updateDocText(doc.id, v ?? '')}
         options={{
-          fontFamily: "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace",
+          fontFamily: tokens.font.mono,
           fontSize: 13,
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
@@ -80,6 +81,9 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
           automaticLayout: true,
           glyphMargin: false,
           lineNumbersMinChars: 4,
+          padding: { top: 8 },
+          roundedSelection: true,
+          bracketPairColorization: { enabled: false },
         }}
       />
     </div>

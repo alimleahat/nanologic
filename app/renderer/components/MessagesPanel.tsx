@@ -32,11 +32,13 @@ export function MessagesPanel() {
       <div className="panel-header">
         <div className="row">
           <span style={{ marginRight: 8 }}>Messages</span>
-          {filters.map(([f, label]) => (
-            <button key={f} className={`btn small ${filter === f ? 'active' : 'ghost'}`} onClick={() => setFilter(f)} data-testid={`msg-filter-${f}`}>
-              {label}
-            </button>
-          ))}
+          <div className="segmented" role="group" aria-label="Show">
+            {filters.map(([f, label]) => (
+              <button key={f} className={`btn small ${filter === f ? 'active' : 'ghost'}`} onClick={() => setFilter(f)} data-testid={`msg-filter-${f}`}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="row">
           <input

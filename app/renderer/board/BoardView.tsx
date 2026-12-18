@@ -63,19 +63,21 @@ export function BoardView() {
         </button>
         <div className="toolbar-sep" />
         <span className="secondary">Clock</span>
-        {SPEEDS.map((s) => (
-          <button
-            key={String(s.value)}
-            className={`btn small ${speed === s.value ? 'active' : ''}`}
-            data-testid={`board-speed-${s.value}`}
-            onClick={() => {
-              setSpeed(s.value);
-              setBoardClock({ speed: s.value });
-            }}
-          >
-            {s.label}
-          </button>
-        ))}
+        <div className="segmented" role="group" aria-label="Clock speed">
+          {SPEEDS.map((s) => (
+            <button
+              key={String(s.value)}
+              className={`btn small ${speed === s.value ? 'active' : ''}`}
+              data-testid={`board-speed-${s.value}`}
+              onClick={() => {
+                setSpeed(s.value);
+                setBoardClock({ speed: s.value });
+              }}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
         <button
           className="btn small"
           disabled={!board.started}

@@ -1,7 +1,7 @@
 {
   "name": "nanologic",
   "productName": "NanoLogic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Verilog editor, simulator and virtual DE10-Lite board for students, with export to Intel Quartus Prime Lite 17.1.",
   "author": "Ali Mleahat",
   "license": "UNLICENSED",
@@ -38,6 +38,7 @@
     "@vitejs/plugin-react": "5.2.0",
     "electron": "42.11.18",
     "electron-builder": "26.0.12",
+    "elkjs": "0.11.1",
     "esbuild": "0.25.12",
     "monaco-editor": "0.54.0",
     "react": "19.2.0",
@@ -50,12 +51,13 @@
   "build": {
     "appId": "app.nanologic.desktop",
     "productName": "NanoLogic",
-    "copyright": "Copyright \u00a9 2026 Ali Mleahat",
+    "copyright": "Copyright © 2026 Ali Mleahat",
     "directories": {
       "output": "release",
       "buildResources": "build"
     },
     "asar": false,
+    "afterPack": "scripts/adhoc-sign.cjs",
     "files": [
       "out/**",
       "!out/**/*.map",
@@ -82,6 +84,10 @@
       {
         "from": "tests/fixtures/digilent-xdc/License.txt",
         "to": "licences/digilent-xdc-MIT.txt"
+      },
+      {
+        "from": "node_modules/elkjs/LICENSE.md",
+        "to": "licences/elkjs-EPL-2.0.md"
       }
     ],
     "mac": {

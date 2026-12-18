@@ -9,6 +9,7 @@ import type { Message } from '../shared/messages';
 import { PROJECT_EXTENSION, type ExportLevel, type NanoLogicProject } from '../shared/project';
 import { generateBoardExport } from '../shared/boardExport';
 import type { AnalysisResult, SimulationResult } from '../shared/toolTypes';
+import type { RtlMode, RtlNetlistResult } from '../shared/rtl/netlist';
 import { copyTree, createNewProject, exists, importFolder, openProjectFile, RecentProjects, saveProjectFile, scanImport, writeFileAtomic } from './projectFs';
 import { writeExport } from './exportFs';
 import { ToolClient, workerPath } from './toolClient';
@@ -34,6 +35,8 @@ function createWindow() {
     minHeight: 640,
     title: 'NanoLogic',
     backgroundColor: '#ffffff',
+    // macOS: hide the title bar and draw the window buttons inside the app's own menu bar.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 13 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -138,25 +141,24 @@ const STARTER_TEMPLATES: Record<string, string> = { 'de10-lite': 'top.v', basys3
 const EXAMPLES: ExampleDef[] = [
   {
     id: 'starter',
-    title: 'Starter: counter and switches',
-    description: 'A 4-bit counter shown on HEX0; each switch lights the LED above it. KEY[0] resets the counter.',
+    title: 'DE10-Lite Starter',
+    description: 'A 4-bit counter on HEX0, and switches that light the LEDs above them. KEY0 resets.',
     sourceDir: 'examples/starter-de10lite',
     projectFile: 'starter.nlproj',
     destName: 'starter-de10lite',
   },
   {
     id: 'basys3-starter',
-    title: 'Basys 3 starter (experimental)',
-    description:
-      'Switches to LEDs and a counter scanned across the four multiplexed digits. btnU adds one, btnC resets. Not yet verified on hardware.',
+    title: 'Basys 3 Starter',
+    description: 'Switches, LEDs and a counter on the four-digit display. Experimental: not yet checked on a real board.',
     sourceDir: 'examples/basys3-starter',
     projectFile: 'basys3_starter.nlproj',
     destName: 'basys3-starter',
   },
   {
     id: 'traffic-light',
-    title: 'Reference: traffic light controller',
-    description: 'A 14-module traffic light with pedestrian button and countdown, with pins mapped for the DE10-Lite.',
+    title: 'Traffic Light Controller',
+    description: 'A 14-module traffic light with a pedestrian button and countdown, mapped for the DE10-Lite.',
     sourceDir: 'tests/fixtures/fpga-traffic-light-controller',
     projectFile: 'traffic_light.nlproj',
     projectTemplate: 'examples/traffic-light/traffic_light.nlproj',
@@ -280,6 +282,9 @@ function registerIpc() {
 
   ipcMain.handle('tools:analyse', (_e, dir: string, project: NanoLogicProject, unsaved: Record<string, string>) =>
     tools.run<AnalysisResult>('analyse', [dir, project, unsaved]),
+  );
+  ipcMain.handle('tools:rtl', (_e, dir: string, project: NanoLogicProject, mode: RtlMode, unsaved: Record<string, string>) =>
+    tools.run<RtlNetlistResult>('rtlNetlist', [dir, project, mode, unsaved]),
   );
   ipcMain.handle(
     'tools:simulate',
