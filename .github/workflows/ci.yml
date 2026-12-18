@@ -156,6 +156,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: installer-*
           path: dist
           merge-multiple: true
       - name: Create or update the release
@@ -167,6 +168,7 @@ jobs:
           ls -la dist
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false --prerelease
           else
             gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
               --title "NanoLogic ${VERSION} (test build)" --notes-file docs/test-build.md
