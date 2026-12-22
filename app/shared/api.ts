@@ -115,7 +115,13 @@ export interface NanoLogicApi {
   onBoardState(cb: (state: BoardState) => void): () => void;
 
   /** Export for the board's vendor tool (Quartus or Vivado). */
-  exportProject(projectDir: string, project: NanoLogicProject, level: ExportLevel, destFolder: string): Promise<ExportResult>;
+  exportProject(
+    projectDir: string,
+    project: NanoLogicProject,
+    level: ExportLevel,
+    destFolder: string,
+    unsaved: Record<string, string>,
+  ): Promise<ExportResult>;
   showInFolder(absPath: string): void;
 
   /** Menu commands sent from the native menu (macOS) to the renderer. */

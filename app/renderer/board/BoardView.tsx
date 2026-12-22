@@ -25,7 +25,7 @@ export function BoardView() {
   const project = useStore((s) => s.project);
   const board = useStore((s) => s.board);
   const ports = useStore((s) => s.ports);
-  const [speed, setSpeed] = useState<ClockSpeed>(1);
+  const [chosenSpeed, setSpeed] = useState<ClockSpeed>(1);
   const [bypassNet, setBypassNet] = useState('');
   const [bypassMode, setBypassMode] = useState<BypassSetting['mode']>('clock');
   const def = useMemo(() => (project ? getBoard(project.project.boardId) : undefined), [project?.project.boardId]);
@@ -33,6 +33,8 @@ export function BoardView() {
 
   const st = board.state;
   const running = !!st?.running;
+  // The running board knows its own speed; this view is recreated on every tab switch.
+  const speed = (board.started && st?.speed) || chosenSpeed;
   const clock = mainClock(def);
   const clockHz = clock?.frequencyHz ?? 50e6;
   const report = board.report;

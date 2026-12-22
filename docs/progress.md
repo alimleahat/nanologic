@@ -1,6 +1,42 @@
 # Progress
 
-Last updated: 18 Dec 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The exceptions so far are the RTL Viewer and Hierarchy fix, and the interface tidy-up for the test build, both added on request on the `rtl-viewer` branch. The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+Last updated: 22 Dec 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The exceptions so far are the RTL Viewer and Hierarchy fix, the interface tidy-up for the test build, and the full check below, all on request on the `rtl-viewer` branch. The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+
+## Full check (22 Dec 2026, branch `rtl-viewer`)
+
+The whole app was read through and then attacked with student-style projects, random designs compared with Icarus Verilog, and scripted misuse of the interface. Every problem below was reproduced first, then fixed, and has a test. **None of these fixes are in the v0.2.0-test installers.**
+
+### Fixed: could lose or mix up work
+
+- **Ctrl/Cmd+S saved the wrong tab.** After switching from one editor tab to another, the shortcut still acted on the first file, and the visible one stayed unsaved.
+- **Opening another project dropped unsaved edits without asking.** It now asks first (open, new, import, example, recent).
+- **Switching projects while Analysis was running** wrote the first project's pin assignments into the second project's file. Late results are now ignored once another project is open.
+- **Export used the files on disk**, so unsaved edits were left out without a word. It now exports what is on screen, as Analysis and Simulation already did.
+
+### Fixed: valid projects that did not work
+
+- `` `include `` files and `$readmemh`/`$readmemb` files (also when the name is passed as a parameter) are now found by Analysis, Simulation, the board, the RTL Viewer and both exports. A missing one is named, with the line that uses it.
+- **Memories** are simulated as arrays instead of being mapped to flip-flops. A 1024 x 8 RAM went from a 7 s build and about 270 cycles/s to well under a second and several million cycles/s; a 4096 x 8 RAM used to hang the build.
+- **Gate-level latches and self-referencing vectors** (SR latch from NOR gates, `carry[4:1] = g | (p & carry[3:0])`) now run on the board. They were refused as "combinational loops".
+- `.sv` files could be added but never compiled. A project with `.sv` files is now read as SystemVerilog, and exported to Quartus as `SYSTEMVERILOG_FILE`.
+- Files saved with a byte order mark (Windows Notepad) no longer give a syntax error on line 1.
+
+### Fixed: crashes and misleading messages
+
+- A design that oscillates (`if (SW[0]) q = ~q;` without a clock) caused an uncaught error in the main process. The board now stops and says why.
+- Some Yosys errors were lost and shown only as "Synthesis check failed".
+- A deleted source file is named, and can be removed with a right-click in the Files list. Before, it could not be opened and so could not be removed.
+- "Sources only" export of unfinished code said it had failed although the files were written. An export with pin errors now writes nothing.
+- The board's clock speed buttons went back to 1 Hz when returning to the tab.
+- The spelling checker is off. Chromium tried to contact Google for dictionaries at every start.
+
+### Known and not fixed
+
+- **Icarus Verilog (WebAssembly build)** gives 0 for some very wide divisions by 1, e.g. `64'hFFFF_FFFF_FFFF_FFFF / 1`. It only affects testbench simulation; the board gets it right.
+- The exports with include and memory files follow the vendor documentation but have not been opened in Quartus or Vivado.
+- `npm audit` reports problems in the build and test tools only; the packages that ship have none.
+
+**Checked**: typecheck, 113 unit tests, 17 end-to-end tests, the packaged Linux app and its smoke test, and about 45,000 random comparisons with Icarus.
 
 ## Interface tidy-up and test build 0.2.0 (18 Dec 2026, branch `rtl-viewer`)
 
@@ -236,7 +272,7 @@ To run the tests on your Mac: `npm test` (unit) and `npm run test:e2e` (opens th
    - The reference design drives its logic from a divided clock (`CLK_1Hz`, a ripple clock). The `.sdc` only constrains the 50 MHz input, so TimeQuest will report `CLK_1Hz` as an unconstrained clock. That is a property of the coursework design, not of the export; it should still compile and run.
    - **Decimal points**: the manual lists a DP pin for every digit but its Control Panel chapter says the dots are not enabled. The app draws and exports them (`HEXn[7]`). Please check whether they light on the real board.
 2. **Virtual board speed**: about 1.5 million clock cycles per second here (probably 3-5 million on an M-series Mac). Designs with a 50 MHz → 1 Hz divider need the divider bypass, which is built in. Signals wider than 32 bits work but are slower.
-3. **Virtual board scope**: two-valued logic (x and z read as 0), no combinational loops, no `$display` on the board, no memories larger than what Yosys maps to flip-flops (fine for coursework). Clocks other than the board clock must be bypassed or generated by logic.
+3. **Virtual board scope**: two-valued logic (x and z read as 0), no `$display` on the board, no memories written without a clock. A latch built from gates starts in an arbitrary state, as on real hardware. Clocks other than the board clock must be bypassed or generated by logic.
 4. **Mac native menu**: the app draws its own menu bar inside the window (as in Quartus on Windows). On macOS the system menu bar only has the app, Edit and Window menus.
 5. **Analysis speed**: the first analysis in a session takes 1-2 s while Yosys loads; later runs are faster.
 6. **Not yet built**: the AI assistant panel (out of scope), VHDL (out of scope), board resources beyond switches/keys/LEDs/displays (out of scope).

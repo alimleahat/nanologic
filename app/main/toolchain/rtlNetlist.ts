@@ -4,8 +4,8 @@ import type { YosysDesign } from '../../shared/netsim/yosysJson';
 import type { NanoLogicProject } from '../../shared/project';
 import { buildRtlNetlist, GATE_MAP_FILE, GATE_MAP_VERILOG, rtlYosysScript, type RtlMode, type RtlNetlistResult } from '../../shared/rtl/netlist';
 import { parseYosysLog } from './parseOutput';
-import { stageSources, virtToDisplay } from './sources';
-import { runYosysCommands, yosysQuote } from './yosys';
+import { missingMessages, readVerilogCommand, stageProject, virtToDisplay } from './sources';
+import { runYosysCommands } from './yosys';
 
 export async function buildRtlView(
   projectDir: string,
@@ -19,13 +19,14 @@ export async function buildRtlView(
     return { ok: false, messages: [{ severity: 'error', text: 'The project has no design files.', source: 'rtl' }], durationMs: 0 };
   }
   const files = project.designFiles.map((f) => path.resolve(projectDir, f));
-  const staged = await stageSources(projectDir, files, unsaved);
+  const stage = await stageProject(projectDir, files, unsaved);
+  const staged = [...stage.sources, ...stage.extras];
   const toDisplay = virtToDisplay(staged);
-  const fileMap: Record<string, string> = Object.fromEntries(staged.map((s) => [s.virt, s.text]));
+  const fileMap: Record<string, string> = { ...stage.files };
   if (mode === 'gates') fileMap[GATE_MAP_FILE] = GATE_MAP_VERILOG;
   const r = await runYosys(
     fileMap,
-    [`read_verilog ${staged.map((s) => yosysQuote(s.virt)).join(' ')}`, ...rtlYosysScript(project.topLevelEntity, mode), 'write_json nl_rtl.json'],
+    [readVerilogCommand(stage), ...rtlYosysScript(project.topLevelEntity, mode), 'write_json nl_rtl.json'],
     ['nl_rtl.json'],
   );
   const messages = parseYosysLog(
@@ -35,6 +36,7 @@ export async function buildRtlView(
     'rtl',
   ).filter((m) => m.severity === 'error');
   if (!r.ok || !r.outputs['nl_rtl.json']) {
+    if (stage.missing.length) messages.splice(0, messages.length, ...missingMessages(stage, 'rtl', 'error'));
     if (messages.length === 0) {
       messages.push({ severity: 'error', text: 'The RTL Viewer could not build the netlist. Run Analysis for details.', source: 'rtl' });
     }

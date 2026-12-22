@@ -7,8 +7,8 @@ import type { NanoLogicProject } from '../../shared/project';
 import type { TopPort } from '../../shared/toolTypes';
 import { portsFromYosys } from './analysis';
 import { parseYosysLog } from './parseOutput';
-import { stageSources, virtToDisplay } from './sources';
-import { runYosysCommands, yosysQuote } from './yosys';
+import { missingMessages, readVerilogCommand, stageProject, virtToDisplay } from './sources';
+import { runYosysCommands } from './yosys';
 
 export interface BoardNetlist {
   ok: boolean;
@@ -24,12 +24,13 @@ export async function buildBoardNetlist(
   runYosys = runYosysCommands,
 ): Promise<BoardNetlist> {
   const files = project.designFiles.map((f) => path.resolve(projectDir, f));
-  const staged = await stageSources(projectDir, files, unsaved);
+  const stage = await stageProject(projectDir, files, unsaved);
+  const staged = [...stage.sources, ...stage.extras];
   const toDisplay = virtToDisplay(staged);
   const r = await runYosys(
-    Object.fromEntries(staged.map((s) => [s.virt, s.text])),
+    stage.files,
     [
-      `read_verilog ${staged.map((s) => yosysQuote(s.virt)).join(' ')}`,
+      readVerilogCommand(stage),
       ...virtualBoardYosysScript(project.topLevelEntity),
       'write_json nl_board.json',
     ],
@@ -42,6 +43,7 @@ export async function buildBoardNetlist(
     'board',
   ).filter((m) => m.severity === 'error');
   if (!r.ok || !r.outputs['nl_board.json']) {
+    if (stage.missing.length) messages.splice(0, messages.length, ...missingMessages(stage, 'board', 'error'));
     if (messages.length === 0) messages.push({ severity: 'error', text: 'Could not build the design for the virtual board. Run Analysis for details.', source: 'board' });
     return { ok: false, messages, ports: [] };
   }

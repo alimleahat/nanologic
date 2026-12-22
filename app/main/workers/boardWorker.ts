@@ -55,14 +55,21 @@ function postState(force = false) {
   post({ type: 'state', state: { outputs: engine.outputs(), cycles: engine.cycles, running, speed, actualHz, display, error } });
 }
 
-function runSafely(n: number) {
+/** Run part of the simulation; a design that cannot settle stops the clock and shows why. */
+function guard(fn: () => void) {
   try {
-    engine!.run(n);
-    rateWindowCycles += n;
+    fn();
   } catch (e) {
     running = false;
     error = (e as Error).message;
   }
+}
+
+function runSafely(n: number) {
+  guard(() => {
+    engine!.run(n);
+    rateWindowCycles += n;
+  });
 }
 
 function loop() {
@@ -119,7 +126,8 @@ parentPort?.on('message', (m: BoardWorkerRequest) => {
       break;
     }
     case 'inputs':
-      engine?.setInputs(m.inputs);
+      error = undefined;
+      guard(() => engine?.setInputs(m.inputs));
       postState(true);
       break;
     case 'clock':
@@ -143,8 +151,8 @@ parentPort?.on('message', (m: BoardWorkerRequest) => {
       break;
     case 'reset':
       if (engine) {
-        engine.reset();
         error = undefined;
+        guard(() => engine!.reset());
         postState(true);
       }
       break;

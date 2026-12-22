@@ -59,8 +59,19 @@ export async function loadStartupData() {
   store.set({ recent, examples });
 }
 
+/** Counts opened and closed projects, so that slow results never land in another project. */
+let session = 0;
+
+/** Ask before unsaved edits are lost. True when it is fine to go on. */
+function confirmDiscard(): boolean {
+  const dirty = store.get().docs.filter((d) => d.kind === 'editor' && d.text !== d.saved);
+  if (!dirty.length) return true;
+  return window.confirm(`${dirty.map((d) => d.title).join(', ')} ${dirty.length === 1 ? 'has' : 'have'} unsaved changes that will be lost. Continue without saving?`);
+}
+
 async function setProject(opened: OpenedProject) {
   await closeProject(true);
+  session++;
   store.set((s) => ({
     project: opened,
     docs: s.docs.filter((d) => d.kind === 'welcome'),
@@ -86,8 +97,8 @@ async function setProject(opened: OpenedProject) {
 export async function closeProject(silent = false) {
   const s = store.get();
   if (!s.project) return;
-  const dirty = s.docs.some((d) => d.kind === 'editor' && d.text !== d.saved);
-  if (dirty && !silent && !window.confirm('Some files have unsaved changes. Close the project anyway?')) return;
+  if (!silent && !confirmDiscard()) return;
+  session++;
   if (s.board.started) api().boardStop();
   store.set({
     project: undefined,
@@ -98,6 +109,8 @@ export async function closeProject(silent = false) {
     hierarchy: undefined,
     rtl: initialRtl,
     ports: [],
+    tasks: { analysis: 'idle', simulation: 'idle', board: 'idle', export: 'idle' },
+    lastBoardStart: undefined,
     board: { started: false, starting: false, nets: [], inputs: {} },
     statusText: 'Ready',
   });
@@ -105,11 +118,13 @@ export async function closeProject(silent = false) {
 }
 
 export async function newProject(opts: NewProjectOptions) {
+  if (!confirmDiscard()) return;
   // Standard DE10-Lite port names are mapped after the first analysis.
   await setProject(await api().newProject(opts));
 }
 
 export async function openProjectDialog() {
+  if (!confirmDiscard()) return;
   try {
     const opened = await api().openProjectDialog();
     if (opened) await setProject(opened);
@@ -119,6 +134,7 @@ export async function openProjectDialog() {
 }
 
 export async function openProjectPath(p: string) {
+  if (!confirmDiscard()) return;
   try {
     await setProject(await api().openProject(p));
   } catch (e) {
@@ -127,10 +143,12 @@ export async function openProjectPath(p: string) {
 }
 
 export async function importFolder(opts: ImportOptions) {
+  if (!confirmDiscard()) return;
   await setProject(await api().importFolder(opts));
 }
 
 export async function openExample(id: string) {
+  if (!confirmDiscard()) return;
   try {
     await setProject(await api().openExample(id));
   } catch (e) {
@@ -385,10 +403,12 @@ function unsavedTexts(): Record<string, string> {
 export async function runAnalysis() {
   const s = store.get();
   if (!s.project) return;
+  const mine = session;
   setTask('analysis', 'running');
   setStatus('Analysis running...');
   try {
     const r = await api().analyse(s.project.dir, s.project.project, unsavedTexts());
+    if (mine !== session) return;
     replaceMessages(['analysis'], r.messages);
     store.set({ analysis: r, ports: r.ports.length ? r.ports : store.get().ports });
     setTask('analysis', r.ok ? 'passed' : 'failed');
@@ -402,6 +422,7 @@ export async function runAnalysis() {
       if (mapped.length) await updateProject((pr) => ({ ...pr, pinAssignments: mapped }));
     }
   } catch (e) {
+    if (mine !== session) return;
     setTask('analysis', 'failed');
     reportError('analysis', e);
   }
@@ -410,17 +431,21 @@ export async function runAnalysis() {
 export async function runSimulation(testbench: string, maxTimeNs: number) {
   const s = store.get();
   if (!s.project) return;
+  const mine = session;
   setTask('simulation', 'running');
   setStatus(`Simulating ${testbench}...`);
   await updateProject((p) => ({ ...p, simulation: { ...p.simulation, maxTimeNs, lastTestbench: testbench } }));
+  if (mine !== session) return;
   try {
     const r = await api().simulate(s.project.dir, store.get().project!.project, testbench, maxTimeNs, unsavedTexts());
+    if (mine !== session) return;
     replaceMessages(['simulation'], r.messages);
     // The task is only marked done once its waveform tab is open, so the tab
     // cannot appear later on top of whatever the user opened next.
     if (r.vcd) {
       setStatus('Loading waveform...');
       const vcd = await parseVcdInWorker(r.vcd);
+      if (mine !== session) return;
       const id = `wave:${testbench}`;
       const title = `${r.testbenchModule ?? testbench} (waveform)`;
       store.set((st) => ({
@@ -433,6 +458,7 @@ export async function runSimulation(testbench: string, maxTimeNs: number) {
     setTask('simulation', r.ok ? 'passed' : 'failed');
     setStatus(`Simulation ${r.ok ? (r.endReason === 'max-time' ? 'stopped at the maximum time' : 'finished') : 'failed'} (${(r.durationMs / 1000).toFixed(1)} s)`);
   } catch (e) {
+    if (mine !== session) return;
     setTask('simulation', 'failed');
     reportError('simulation', e);
   }
@@ -441,12 +467,18 @@ export async function runSimulation(testbench: string, maxTimeNs: number) {
 export async function startBoard() {
   const s = store.get();
   if (!s.project) return;
+  const mine = session;
   openSingleton('board');
   setTask('board', 'running');
   store.set((st) => ({ board: { ...st.board, starting: true } }));
   setStatus('Building the design for the virtual board...');
   try {
     const r = await api().boardStart(s.project.dir, s.project.project, unsavedTexts());
+    if (mine !== session) {
+      // Another project is open now; it must not show this design.
+      if (r.ok && !store.get().board.started && !store.get().board.starting) api().boardStop();
+      return;
+    }
     replaceMessages(['board'], r.messages);
     store.set((st) => ({
       board: { ...st.board, starting: false, started: r.ok, nets: r.nets, report: r.report },
@@ -460,6 +492,7 @@ export async function startBoard() {
       setStatus('Virtual board running. Use the clock controls to start the clock.');
     } else setStatus('The virtual board could not start. See Messages.');
   } catch (e) {
+    if (mine !== session) return;
     store.set((st) => ({ board: { ...st.board, starting: false, started: false } }));
     setTask('board', 'failed');
     reportError('board', e);
@@ -490,16 +523,19 @@ export function subscribeBoardState(): () => void {
 export async function exportProject(level: ExportLevel, dest: string) {
   const s = store.get();
   if (!s.project) return;
+  const mine = session;
   setTask('export', 'running');
   setStatus('Exporting...');
   try {
     await updateProject((p) => ({ ...p, exportLevel: level }));
-    const r = await api().exportProject(s.project.dir, store.get().project!.project, level, dest);
+    const r = await api().exportProject(s.project.dir, store.get().project!.project, level, dest, unsavedTexts());
+    if (mine !== session) return r;
     replaceMessages(['export'], r.messages);
     setTask('export', r.ok ? 'passed' : 'failed');
     setStatus(r.ok ? `Exported to ${r.folder}` : 'Export failed. See Messages.');
     return r;
   } catch (e) {
+    if (mine !== session) return;
     setTask('export', 'failed');
     reportError('export', e);
   }

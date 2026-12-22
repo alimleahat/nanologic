@@ -53,21 +53,18 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
-      if (k === 's') {
+      const run = (action: () => void) => {
+        // Stop here so that the editor does not also act on the key (Ctrl+K starts a chord there).
         e.preventDefault();
-        void (e.shiftKey ? saveAll() : saveDoc());
-      } else if (k === 'o') {
-        e.preventDefault();
-        void openProjectDialog();
-      } else if (k === 'k') {
-        e.preventDefault();
-        void runAnalysis();
-      } else if (k === 'n' && e.shiftKey) {
-        e.preventDefault();
-        openDialog('newProject');
-      }
+        e.stopPropagation();
+        action();
+      };
+      if (k === 's') run(() => void (e.shiftKey ? saveAll() : saveDoc()));
+      else if (k === 'o') run(() => void openProjectDialog());
+      else if (k === 'k') run(() => void runAnalysis());
+      else if (k === 'n' && e.shiftKey) run(() => openDialog('newProject'));
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (store.get().docs.some((d) => d.kind === 'editor' && d.text !== d.saved)) {
         e.preventDefault();
@@ -76,7 +73,7 @@ export function App() {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, []);

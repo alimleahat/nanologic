@@ -37,6 +37,7 @@ export async function iverilogCompileOnly(
   files: IverilogFile[],
   sources: string[],
   top: string | undefined,
+  systemVerilog = false,
 ): Promise<IverilogRunResult> {
   const { compile } = await loadIverilog();
   const t0 = Date.now();
@@ -45,7 +46,7 @@ export async function iverilogCompileOnly(
       files: files.map((f) => ({ path: f.path, data: f.text })),
       sources,
       top,
-      generation: TOOLCHAIN.iverilog.generation,
+      generation: systemVerilog ? TOOLCHAIN.iverilog.systemVerilogGeneration : TOOLCHAIN.iverilog.generation,
       timeoutMs: TOOLCHAIN.analysis.timeoutMs,
     });
     return {
@@ -66,6 +67,7 @@ export async function iverilogSimulate(
   sources: string[],
   artifacts: string[],
   timeoutMs: number,
+  systemVerilog = false,
 ): Promise<IverilogRunResult> {
   const { simulate } = await loadIverilog();
   const t0 = Date.now();
@@ -73,7 +75,7 @@ export async function iverilogSimulate(
     const r = await simulate({
       files: files.map((f) => ({ path: f.path, data: f.text })),
       sources,
-      generation: TOOLCHAIN.iverilog.generation,
+      generation: systemVerilog ? TOOLCHAIN.iverilog.systemVerilogGeneration : TOOLCHAIN.iverilog.generation,
       artifacts,
       timeoutMs,
     });

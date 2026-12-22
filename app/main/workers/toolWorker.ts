@@ -23,6 +23,7 @@ parentPort?.on('message', async (req: ToolRequest) => {
     else result = await buildBoardNetlist(req.args[0], req.args[1], req.args[2]);
     parentPort!.postMessage({ id: req.id, ok: true, result } satisfies ToolResponse);
   } catch (e) {
-    parentPort!.postMessage({ id: req.id, ok: false, error: (e as Error).stack ?? String(e) } satisfies ToolResponse);
+    console.error(e);
+    parentPort!.postMessage({ id: req.id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ToolResponse);
   }
 });

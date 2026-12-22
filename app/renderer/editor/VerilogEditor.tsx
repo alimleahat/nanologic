@@ -1,6 +1,6 @@
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { useEffect, useRef } from 'react';
-import { saveDoc, updateDocText } from '../state/actions';
+import { updateDocText } from '../state/actions';
 import { useStore, type Doc } from '../state/store';
 import { setActiveEditor } from './activeEditor';
 import { monaco } from './monacoSetup';
@@ -16,7 +16,6 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
   const onMount: OnMount = (editor) => {
     editorRef.current = editor;
     setActiveEditor(editor);
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveDoc(doc.id));
     applyMarkers();
     applyReveal();
   };

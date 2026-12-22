@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 import type { HierarchyNode } from '@shared/verilogScan';
-import { openFile, openRtlViewer } from '../state/actions';
+import { openFile, openRtlViewer, removeFromProject } from '../state/actions';
 import { store, useStore } from '../state/store';
 import { useContextMenu, type ContextMenuItem } from './ContextMenu';
 
@@ -45,9 +45,15 @@ function HierarchyRow({ node, depth, path, showMenu }: { node: HierarchyNode; de
   );
 }
 
-function FileRow({ rel, active, onOpen }: { rel: string; active: boolean; onOpen: () => void }) {
+function FileRow({ rel, active, showMenu }: { rel: string; active: boolean; showMenu: ShowMenu }) {
+  const onOpen = () => void openFile(rel);
+  const menu = (e: MouseEvent) =>
+    showMenu(e, [
+      { label: 'Open', action: onOpen, enabled: true, testId: 'ctx-open-file' },
+      { label: 'Remove from Project', action: () => void removeFromProject(rel), enabled: true, testId: 'ctx-remove-file' },
+    ]);
   return (
-    <div className={`tree-row ${active ? 'selected' : ''}`} style={{ paddingLeft: 18 }} onDoubleClick={onOpen} title={rel} data-testid={`file-${rel}`}>
+    <div onContextMenu={menu} className={`tree-row ${active ? 'selected' : ''}`} style={{ paddingLeft: 18 }} onDoubleClick={onOpen} title={rel} data-testid={`file-${rel}`}>
       <span>{rel.split('/').pop()}</span>
       {rel.includes('/') && <span className="secondary">{rel.split('/').slice(0, -1).join('/')}</span>}
     </div>
@@ -90,11 +96,11 @@ export function ProjectNavigator() {
           <>
             <div className="tree-group">Design files ({project.project.designFiles.length})</div>
             {project.project.designFiles.map((f) => (
-              <FileRow key={f} rel={f} active={active === `file:${f}`} onOpen={() => void openFile(f)} />
+              <FileRow key={f} rel={f} active={active === `file:${f}`} showMenu={showMenu} />
             ))}
             <div className="tree-group">Testbenches ({project.project.testbenchFiles.length})</div>
             {project.project.testbenchFiles.map((f) => (
-              <FileRow key={f} rel={f} active={active === `file:${f}`} onOpen={() => void openFile(f)} />
+              <FileRow key={f} rel={f} active={active === `file:${f}`} showMenu={showMenu} />
             ))}
           </>
         )}
