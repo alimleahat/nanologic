@@ -40,7 +40,7 @@ export function App() {
     return subscribeBoardState();
   }, []);
 
-  // The templates panel is collapsed by default (reserved for a future assistant).
+  // The templates panel is collapsed by default.
   useEffect(() => {
     const p = refs.templates.current;
     if (!p) return;
@@ -53,21 +53,18 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
-      if (k === 's') {
+      const run = (action: () => void) => {
+        // Stop here so that the editor does not also act on the key (Ctrl+K starts a chord there).
         e.preventDefault();
-        void (e.shiftKey ? saveAll() : saveDoc());
-      } else if (k === 'o') {
-        e.preventDefault();
-        void openProjectDialog();
-      } else if (k === 'k') {
-        e.preventDefault();
-        void runAnalysis();
-      } else if (k === 'n' && e.shiftKey) {
-        e.preventDefault();
-        openDialog('newProject');
-      }
+        e.stopPropagation();
+        action();
+      };
+      if (k === 's') run(() => void (e.shiftKey ? saveAll() : saveDoc()));
+      else if (k === 'o') run(() => void openProjectDialog());
+      else if (k === 'k') run(() => void runAnalysis());
+      else if (k === 'n' && e.shiftKey) run(() => openDialog('newProject'));
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (store.get().docs.some((d) => d.kind === 'editor' && d.text !== d.saved)) {
         e.preventDefault();
@@ -76,13 +73,13 @@ export function App() {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, []);
 
   return (
-    <div className="app" data-testid="app">
+    <div className={`app ${window.nanologic?.platform === 'darwin' ? 'mac' : ''}`} data-testid="app">
       <MenuBar refs={refs} />
       <Toolbar />
       <div className="app-body">

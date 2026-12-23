@@ -1,6 +1,102 @@
 # Progress
 
-Last updated: 4 Nov 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+Last updated: 22 Dec 2026. **Feature freeze**: from now on only fixes from the lab tests (see `docs/hardware-test-checklist.md`). The exceptions so far are the RTL Viewer and Hierarchy fix, the interface tidy-up for the test build, and the full check below, all on request on the `rtl-viewer` branch. The DE10-Lite notes from 30 Oct follow after the Basys 3 section.
+
+## Full check (22 Dec 2026, branch `rtl-viewer`)
+
+The whole app was read through and then attacked with student-style projects, random designs compared with Icarus Verilog, and scripted misuse of the interface. Every problem below was reproduced first, then fixed, and has a test. They are in the test build 0.2.1 (`v0.2.1-test`); the 0.2.0 installers do not have them.
+
+### Fixed: could lose or mix up work
+
+- **Ctrl/Cmd+S saved the wrong tab.** After switching from one editor tab to another, the shortcut still acted on the first file, and the visible one stayed unsaved.
+- **Opening another project dropped unsaved edits without asking.** It now asks first (open, new, import, example, recent).
+- **Switching projects while Analysis was running** wrote the first project's pin assignments into the second project's file. Late results are now ignored once another project is open.
+- **Export used the files on disk**, so unsaved edits were left out without a word. It now exports what is on screen, as Analysis and Simulation already did.
+
+### Fixed: valid projects that did not work
+
+- `` `include `` files and `$readmemh`/`$readmemb` files (also when the name is passed as a parameter) are now found by Analysis, Simulation, the board, the RTL Viewer and both exports. A missing one is named, with the line that uses it.
+- **Memories** are simulated as arrays instead of being mapped to flip-flops. A 1024 x 8 RAM went from a 7 s build and about 270 cycles/s to well under a second and several million cycles/s; a 4096 x 8 RAM used to hang the build.
+- **Gate-level latches and self-referencing vectors** (SR latch from NOR gates, `carry[4:1] = g | (p & carry[3:0])`) now run on the board. They were refused as "combinational loops".
+- `.sv` files could be added but never compiled. A project with `.sv` files is now read as SystemVerilog, and exported to Quartus as `SYSTEMVERILOG_FILE`.
+- Files saved with a byte order mark (Windows Notepad) no longer give a syntax error on line 1.
+
+### Fixed: crashes and misleading messages
+
+- A design that oscillates (`if (SW[0]) q = ~q;` without a clock) caused an uncaught error in the main process. The board now stops and says why.
+- Some Yosys errors were lost and shown only as "Synthesis check failed".
+- A deleted source file is named, and can be removed with a right-click in the Files list. Before, it could not be opened and so could not be removed.
+- "Sources only" export of unfinished code said it had failed although the files were written. An export with pin errors now writes nothing.
+- The board's clock speed buttons went back to 1 Hz when returning to the tab.
+- The spelling checker is off. Chromium tried to contact Google for dictionaries at every start.
+
+### Known and not fixed
+
+- **Icarus Verilog (WebAssembly build)** gives 0 for some very wide divisions by 1, e.g. `64'hFFFF_FFFF_FFFF_FFFF / 1`. It only affects testbench simulation; the board gets it right.
+- The exports with include and memory files follow the vendor documentation but have not been opened in Quartus or Vivado.
+- `npm audit` reports problems in the build and test tools only; the packages that ship have none.
+
+**Checked**: typecheck, 113 unit tests, 17 end-to-end tests, the packaged Linux app and its smoke test, and about 45,000 random comparisons with Icarus.
+
+## Interface tidy-up and test build 0.2.0 (18 Dec 2026, branch `rtl-viewer`)
+
+![Home](screenshots/interface-home.png)
+
+### What changed
+
+- **Look and feel modelled on macOS**: San Francisco type on the Mac (Inter, which is bundled and close to it, on Windows), SF Mono in the editor, Apple's system greys, hairline separators and the system blue accent. Buttons, fields, cards and tabs are rounded; filters, the Hierarchy/Files switch, RTL/Gates and the board clock speeds are segmented controls; menus are rounded and translucent with the blue highlight; dialogs open as sheets; selection rows in the sidebar are rounded, as in Finder; scroll bars are thin. The editor uses colours close to Xcode's default light theme. All of it is in the tokens in `app/renderer/theme.ts` and in `app/renderer/styles.css`; no test hooks changed.
+- **Mac window**: the title bar is hidden and the window buttons sit in NanoLogic's own menu bar, which can be dragged to move the window, as in Apple's own apps.
+- **Home tab**: the "usual flow" list is gone; shorter text, larger title, "Get started", "Examples" and "Recent". Example names are now *DE10-Lite Starter*, *Basys 3 Starter* and *Traffic Light Controller*.
+- **Test build**: version 0.2.0. The Mac app is now ad-hoc signed after packaging (`scripts/adhoc-sign.cjs`), so a downloaded copy opens via System Settings > Privacy & Security > Open Anyway instead of being reported as damaged on Apple silicon. CI checks the signature. A commit marked `[installers]` now also publishes the macOS (Apple silicon and Intel) and Windows installers on a GitHub pre-release, `v<version>-test`, with install notes from `docs/test-build.md`.
+- **Checked**: typecheck, 93 unit tests, 12 end-to-end tests, the packaged Linux app and its smoke test. No file in the packaged app mentions Claude or Anthropic.
+
+### Not done
+
+- The installers are still not signed with an Apple Developer ID or a Windows certificate, so both systems ask once before the first launch (steps in `docs/test-build.md`).
+- Dark mode is not supported yet; the app always uses the light appearance.
+- The Mac title-bar change can only be checked on a Mac; the macOS CI jobs run the end-to-end tests and the packaged app on it.
+
+| | |
+|---|---|
+| ![Editor](screenshots/interface-editor.png) | ![Virtual board](screenshots/interface-board.png) |
+
+## RTL Viewer and Hierarchy fix (17 Nov 2026, branch `rtl-viewer`)
+
+![RTL Viewer: top level of the traffic light](screenshots/rtl-viewer-top.png)
+
+### What works
+
+- **Hierarchy tab without Analysis.** The module tree is built from the saved design files as soon as a project opens, and rebuilt whenever a design file is saved or the file list or top-level entity changes. It uses NanoLogic's own forgiving scanner, so it also works while the code has errors. Before, it only appeared after a full Analysis run and went stale after saving. Right-click a module for **Open in RTL Viewer**, **Open Module Source** or **Go to Instantiation** (the line in the parent module).
+- **Opening the viewer**: Tools > Netlist Viewers > RTL Viewer (a tab, like Quartus), or right-click a module in the Hierarchy tab to open the viewer inside that module.
+- **Top level**: each module instance is a block showing its instance name, module name and input/output ports. Wires run between them, and the module's own ports are drawn as pins on the left and right. Buses are drawn thicker and labelled with the signal name (`ControlSignal`, `Count`, `phase[0]`...). Constants are small boxes (`4'b1001`).
+- **Drill in and back**: double-click a block (or right-click > Open Inside) to see the inside of that module. The breadcrumb (`MainCode › core (CoreLogic) › Counter1 (CounterUnit)`) goes back up.
+- **Inside a module (RTL view)**: registers (with D, CLK triangle, reset/enable pins and a bubble when active-low), multiplexers (`?:`, `if`; a `case` statement is one multiplexer with one input per case), adders and other operators (`+`, `=`, `<`...), gates (AND, OR, XOR, NOT, with `&&`, `!` etc. marked), latches, and sub-module instances, with signal names.
+- **Gate view** (Gates button): everything broken down to AND, OR, NOT, XOR and flip-flops (and the latch that `BCD7Seg` really has). Yosys's `techmap`, then a small mapping file that rewrites the remaining MUX, NAND, NOR, XNOR, ANDNOT, ORNOT and AOI/OAI cells into AND/OR/XOR/NOT. Hierarchy is kept in both views.
+- **Navigation**: drag or scroll to pan; Ctrl/Cmd + scroll (or a trackpad pinch) to zoom, as in Quartus; zoom buttons and Fit (keys `+`, `-`, `F`). For a drawing too big to read when fitted (the gate view of the 26-bit clock divider), Fit fits the width and starts at the top.
+- **Highlighting**: click a wire, pin or block. Everything connected stays black and the rest fades. The bar at the bottom says what it is, e.g. `Signal CLK_1Hz (1 bit) · from Instance clkdiv of ClockDivider · 1 load`.
+- **Jump to source**: double-click a register, gate, multiplexer, operator or wire to open its line in the editor (from Yosys's `src` attributes, e.g. register `phase` → `rtl/CoreLogic.v` line 50). Pins go to their declaration.
+- **Offline**: the netlist comes from the bundled Yosys (`hierarchy`, `proc -norom`, `opt_clean`; plus `techmap` for the gate view) in the existing toolchain worker. The layout runs in its own web worker with elkjs, which is bundled. The traffic light builds in about 1 s; laying out a module takes 10-250 ms in the RTL view, and 0.6 s for the largest gate view (ClockDivider, 396 symbols).
+- **Style**: black on white with the theme tokens; colour is not used in the schematic.
+- **Licences**: elkjs 0.11.1 is EPL-2.0 and is recorded in `docs/licences.md`, shipped as `resources/licences/elkjs-EPL-2.0.md` and mentioned in the About box. netlistsvg was evaluated (MIT, but unmaintained since 2022 and static SVG only) and not used; the reasons are in `docs/licences.md`.
+- **Tests**: `tests/unit/rtl-viewer.test.ts` (11 tests) checks the viewer's netlist for the starter example and all 14 traffic-light modules: module list, every port with its width, instances, the top-level wiring, CoreLogic's registers, adder and multiplexers, that the gate view contains only AND/OR/XOR/NOT and flip-flops, that every instance's pins match its module, and that every module lays out with all wires routed and no overlapping symbols. `tests/e2e/rtl-viewer.spec.ts` opens the viewer from the menu, highlights a wire, zooms, drills into `core` and back, double-clicks a register to reach its line, switches to the gate view, and opens `Counter1` from the Hierarchy tab. It also checks that the hierarchy appears before Analysis finishes and follows a saved edit. The packaged-app test now opens the RTL Viewer too. Its screenshots are saved as CI artifacts (`screenshots-linux`, and the macOS/Windows ones on pull-request runs): `test-results/screenshots/<os>-10-rtl-viewer-top.png` to `<os>-14-rtl-viewer-from-hierarchy.png`, plus `<os>-packaged-rtl-viewer.png`.
+
+| | |
+|---|---|
+| ![Inside CoreLogic](screenshots/rtl-viewer-corelogic.png) | ![Gate view of CoreLogic](screenshots/rtl-viewer-gates.png) |
+| Inside `core` (CoreLogic): registers `phase` and `ped`, the `+1` adder, multiplexers, gates and the four sub-modules | Gate view of the same module |
+| ![Highlighted wire](screenshots/rtl-viewer-highlight.png) | ![CounterUnit opened from the Hierarchy tab](screenshots/rtl-viewer-counterunit.png) |
+| Clicking `CLK_1Hz` highlights its connections | `Counter1` opened by right-clicking it in the Hierarchy tab |
+
+### What does not work / limitations
+
+- **Buses that are split or joined** (e.g. `assign ControlSignal = {phase, Count}`) are drawn as separate wires into the same pin, each labelled with its own signal name. Quartus draws small split/join symbols instead; which bits go where is in the label and the bottom bar, not drawn.
+- **Unsaved edits** are not picked up automatically: the viewer follows saved files (like the hierarchy). **Refresh** rebuilds from what is on screen, including unsaved edits.
+- **Large gate views** are big: the gate view of `ClockDivider` (a 25-bit counter and comparator) has 342 gates and flip-flops. It works and stays responsive, but the RTL view is the better overview; the status line says so.
+- **Generated names**: in the gate view most internal wires have no source name, so only the original signal names are shown. Yosys's internal names are hidden.
+- **Parameterised modules** show as `Name (PARAM=value)` (Yosys makes one copy per parameter set). Arrays of instances and `generate` blocks are shown as Yosys elaborates them, one block per instance.
+- **Testbenches** are not shown; the viewer starts from the top-level entity.
+- **No printing or export** of the schematic yet.
+
 
 ## Simulator cross-check (permanent CI test)
 
@@ -176,7 +272,7 @@ To run the tests on your Mac: `npm test` (unit) and `npm run test:e2e` (opens th
    - The reference design drives its logic from a divided clock (`CLK_1Hz`, a ripple clock). The `.sdc` only constrains the 50 MHz input, so TimeQuest will report `CLK_1Hz` as an unconstrained clock. That is a property of the coursework design, not of the export; it should still compile and run.
    - **Decimal points**: the manual lists a DP pin for every digit but its Control Panel chapter says the dots are not enabled. The app draws and exports them (`HEXn[7]`). Please check whether they light on the real board.
 2. **Virtual board speed**: about 1.5 million clock cycles per second here (probably 3-5 million on an M-series Mac). Designs with a 50 MHz → 1 Hz divider need the divider bypass, which is built in. Signals wider than 32 bits work but are slower.
-3. **Virtual board scope**: two-valued logic (x and z read as 0), no combinational loops, no `$display` on the board, no memories larger than what Yosys maps to flip-flops (fine for coursework). Clocks other than the board clock must be bypassed or generated by logic.
+3. **Virtual board scope**: two-valued logic (x and z read as 0), no `$display` on the board, no memories written without a clock. A latch built from gates starts in an arbitrary state, as on real hardware. Clocks other than the board clock must be bypassed or generated by logic.
 4. **Mac native menu**: the app draws its own menu bar inside the window (as in Quartus on Windows). On macOS the system menu bar only has the app, Edit and Window menus.
 5. **Analysis speed**: the first analysis in a session takes 1-2 s while Yosys loads; later runs are faster.
 6. **Not yet built**: the AI assistant panel (out of scope), VHDL (out of scope), board resources beyond switches/keys/LEDs/displays (out of scope).

@@ -37,7 +37,7 @@ export function SevenSegDigit({
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
   return (
     <div style={{ textAlign: 'center' }} data-testid={testId} {...dataAttrs}>
-      <svg width="54" height="86" viewBox="0 0 64 100" style={{ background: '#fff', border: `1px solid ${c.border}` }}>
+      <svg width="54" height="86" viewBox="0 0 64 100" style={{ background: '#fff', border: `1px solid ${c.border}`, borderRadius: 4 }}>
         {SEGMENTS.map((pts, i) =>
           seg(
             i,
@@ -163,8 +163,10 @@ export function PushButton({
 
 export const boardFrameStyle = (started: boolean): React.CSSProperties => ({
   margin: 16,
-  padding: 20,
-  border: `1px solid ${tokens.color.borderStrong}`,
+  padding: 24,
+  border: `1px solid ${tokens.color.separator}`,
+  borderRadius: 14,
+  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.06)',
   background: tokens.color.boardBg,
   display: 'flex',
   alignItems: 'flex-end',

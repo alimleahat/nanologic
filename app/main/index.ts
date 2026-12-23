@@ -4,15 +4,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { BoardState, ExampleInfo, ImportOptions, NewProjectOptions, OpenedProject } from '../shared/api';
-import { getBoard } from '../shared/board';
-import type { Message } from '../shared/messages';
 import { PROJECT_EXTENSION, type ExportLevel, type NanoLogicProject } from '../shared/project';
-import { generateBoardExport } from '../shared/boardExport';
 import type { AnalysisResult, SimulationResult } from '../shared/toolTypes';
+import type { RtlMode, RtlNetlistResult } from '../shared/rtl/netlist';
 import { copyTree, createNewProject, exists, importFolder, openProjectFile, RecentProjects, saveProjectFile, scanImport, writeFileAtomic } from './projectFs';
-import { writeExport } from './exportFs';
+import { exportProject } from './exportProject';
 import { ToolClient, workerPath } from './toolClient';
-import { toPosix } from './toolchain/sources';
+import { readSource, toPosix } from './toolchain/sources';
 import type { BoardNetlist } from './toolchain/boardNetlist';
 import type { BoardWorkerMessage, BoardWorkerRequest } from './workers/boardWorker';
 
@@ -34,11 +32,15 @@ function createWindow() {
     minHeight: 640,
     title: 'NanoLogic',
     backgroundColor: '#ffffff',
+    // macOS: hide the title bar and draw the window buttons inside the app's own menu bar.
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 13 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Off: it is no use in Verilog, and Chromium would download dictionaries from Google.
+      spellcheck: false,
     },
   });
   const devUrl = process.env.NANOLOGIC_DEV_URL;
@@ -95,21 +97,29 @@ function setNativeMenu() {
 // Board worker
 
 let boardWorker: Worker | undefined;
-let boardLoadResolve: ((m: BoardWorkerMessage) => void) | undefined;
+/** Waiting board:start calls, oldest first (the worker answers in order). */
+let boardLoads: ((m: BoardWorkerMessage) => void)[] = [];
 
 function ensureBoardWorker(): Worker {
   if (boardWorker) return boardWorker;
-  boardWorker = new Worker(workerPath('boardWorker'));
-  boardWorker.on('message', (m: BoardWorkerMessage) => {
+  const w = new Worker(workerPath('boardWorker'));
+  boardWorker = w;
+  w.on('message', (m: BoardWorkerMessage) => {
     if (m.type === 'loaded') {
-      boardLoadResolve?.(m);
-      boardLoadResolve = undefined;
+      boardLoads.shift()?.(m);
     } else if (m.type === 'state') {
       mainWindow?.webContents.send('board:state', m.state satisfies BoardState);
     }
   });
-  boardWorker.on('exit', () => (boardWorker = undefined));
-  return boardWorker;
+  w.on('error', (e) => console.error('Board worker failed:', e));
+  w.on('exit', () => {
+    if (boardWorker !== w) return;
+    boardWorker = undefined;
+    const waiting = boardLoads;
+    boardLoads = [];
+    for (const resolve of waiting) resolve({ type: 'loaded', ok: false, error: 'The virtual board stopped unexpectedly. Press Start to try again.' });
+  });
+  return w;
 }
 
 function sendBoard(m: BoardWorkerRequest) {
@@ -138,25 +148,24 @@ const STARTER_TEMPLATES: Record<string, string> = { 'de10-lite': 'top.v', basys3
 const EXAMPLES: ExampleDef[] = [
   {
     id: 'starter',
-    title: 'Starter: counter and switches',
-    description: 'A 4-bit counter shown on HEX0; each switch lights the LED above it. KEY[0] resets the counter.',
+    title: 'DE10-Lite Starter',
+    description: 'A 4-bit counter on HEX0, and switches that light the LEDs above them. KEY0 resets.',
     sourceDir: 'examples/starter-de10lite',
     projectFile: 'starter.nlproj',
     destName: 'starter-de10lite',
   },
   {
     id: 'basys3-starter',
-    title: 'Basys 3 starter (experimental)',
-    description:
-      'Switches to LEDs and a counter scanned across the four multiplexed digits. btnU adds one, btnC resets. Not yet verified on hardware.',
+    title: 'Basys 3 Starter',
+    description: 'Switches, LEDs and a counter on the four-digit display. Experimental: not yet checked on a real board.',
     sourceDir: 'examples/basys3-starter',
     projectFile: 'basys3_starter.nlproj',
     destName: 'basys3-starter',
   },
   {
     id: 'traffic-light',
-    title: 'Reference: traffic light controller',
-    description: 'A 14-module traffic light with pedestrian button and countdown, with pins mapped for the DE10-Lite.',
+    title: 'Traffic Light Controller',
+    description: 'A 14-module traffic light with a pedestrian button and countdown, mapped for the DE10-Lite.',
     sourceDir: 'tests/fixtures/fpga-traffic-light-controller',
     projectFile: 'traffic_light.nlproj',
     projectTemplate: 'examples/traffic-light/traffic_light.nlproj',
@@ -180,37 +189,6 @@ async function openExample(id: string): Promise<OpenedProject> {
   const opened = await openProjectFile(projectPath);
   await recent().add(projectPath);
   return opened;
-}
-
-// ---------------------------------------------------------------------------
-// Export
-
-async function exportProject(projectDir: string, project: NanoLogicProject, level: ExportLevel, destFolder: string) {
-  const messages: Message[] = [];
-  const analysis = await tools.run<AnalysisResult>('analyse', [projectDir, project, {}]);
-  if (!analysis.ok) {
-    messages.push(...analysis.messages.filter((m) => m.severity === 'error'));
-    if (level > 1) {
-      messages.push({ severity: 'error', text: 'Export stopped: fix the analysis errors first (Processing > Start Analysis).', source: 'export' });
-      return { ok: false, folder: '', files: [], messages };
-    }
-  }
-  const sources = await Promise.all(
-    project.designFiles.map(async (f) => ({ path: f, text: await fs.readFile(path.resolve(projectDir, f), 'utf8') })),
-  );
-  const out = generateBoardExport({
-    project,
-    board: getBoard(project.boardId),
-    ports: analysis.ports,
-    sources,
-    level,
-    date: new Date(),
-  });
-  const folder = path.join(destFolder, out.folderName);
-  await writeExport(folder, out.files);
-  messages.push(...out.messages);
-  messages.push({ severity: 'info', text: `Exported ${out.files.length} files to ${folder}`, source: 'export' });
-  return { ok: !messages.some((m) => m.severity === 'error'), folder, files: out.files.map((f) => f.path), messages };
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +238,14 @@ function registerIpc() {
   ipcMain.handle('examples:list', () => EXAMPLES.map(({ id, title, description }) => ({ id, title, description })));
   ipcMain.handle('examples:open', (_e, id: string) => openExample(id));
 
-  ipcMain.handle('fs:read', (_e, p: string) => fs.readFile(p, 'utf8'));
+  ipcMain.handle('fs:read', async (_e, p: string) => {
+    try {
+      return await readSource(p);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      throw new Error(`${path.basename(p)} was not found. It may have been moved, renamed or deleted. (To take it out of the project, right-click it in the Files list.)`);
+    }
+  });
   ipcMain.handle('fs:write', (_e, p: string, text: string) => writeFileAtomic(p, text));
   ipcMain.handle('fs:createSource', async (_e, projectDir: string, rel: string, text: string) => {
     const abs = path.resolve(projectDir, rel);
@@ -281,6 +266,9 @@ function registerIpc() {
   ipcMain.handle('tools:analyse', (_e, dir: string, project: NanoLogicProject, unsaved: Record<string, string>) =>
     tools.run<AnalysisResult>('analyse', [dir, project, unsaved]),
   );
+  ipcMain.handle('tools:rtl', (_e, dir: string, project: NanoLogicProject, mode: RtlMode, unsaved: Record<string, string>) =>
+    tools.run<RtlNetlistResult>('rtlNetlist', [dir, project, mode, unsaved]),
+  );
   ipcMain.handle(
     'tools:simulate',
     (_e, dir: string, project: NanoLogicProject, tb: string, maxTimeNs: number, unsaved: Record<string, string>) =>
@@ -292,7 +280,7 @@ function registerIpc() {
     if (!net.ok || !net.design) return { ok: false, messages: net.messages, ports: [], nets: [] };
     const w = ensureBoardWorker();
     const loaded = await new Promise<BoardWorkerMessage>((resolve) => {
-      boardLoadResolve = resolve;
+      boardLoads.push(resolve);
       w.postMessage({
         type: 'load',
         design: net.design!,
@@ -321,8 +309,8 @@ function registerIpc() {
   ipcMain.on('board:reset', () => sendBoard({ type: 'reset' }));
   ipcMain.on('board:stop', () => stopBoard());
 
-  ipcMain.handle('export:project', (_e, dir: string, project: NanoLogicProject, level: ExportLevel, dest: string) =>
-    exportProject(dir, project, level, dest),
+  ipcMain.handle('export:project', (_e, dir: string, project: NanoLogicProject, level: ExportLevel, dest: string, unsaved: Record<string, string>) =>
+    exportProject(tools, dir, project, level, dest, unsaved),
   );
   ipcMain.on('shell:showInFolder', (_e, p: string) => shell.showItemInFolder(p));
 }

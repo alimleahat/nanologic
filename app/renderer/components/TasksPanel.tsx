@@ -16,10 +16,10 @@ export function TasksPanel() {
   const hasProject = useStore((s) => !!s.project);
   const tool = useExportTool();
   return (
-    <div className="panel" data-testid="tasks-panel">
+    <div className="panel sidebar" data-testid="tasks-panel">
       <div className="panel-header">
         <span>Tasks</span>
-        <span className="secondary" style={{ fontWeight: 400 }}>
+        <span className="secondary" style={{ fontWeight: 400, fontSize: 'var(--font-size-xs)' }}>
           Double-click to run
         </span>
       </div>
