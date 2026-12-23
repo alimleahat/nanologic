@@ -2,6 +2,14 @@
 
 NanoLogic is a desktop app for learning digital design: write Verilog, check it, simulate it, view waveforms and schematics, try the design on a virtual DE10-Lite (or Basys 3) board, then export a project for Quartus Prime Lite 17.1 or Vivado. Everything runs offline inside the app; nothing else needs to be installed.
 
+## New in 0.2.1
+
+- Fixes for unsaved work: saving after switching tabs, opening another project with unsaved edits, and exporting before saving.
+- Projects with `` `include `` files, `$readmemh` memory files, RAMs, latches built from gates and SystemVerilog (`.sv`) files now work.
+- Clearer messages when a file is missing or a design never settles.
+
+To update from 0.2.0, install this version over the old one. Your projects are kept.
+
 ## Download
 
 | Computer | File |

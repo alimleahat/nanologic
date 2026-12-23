@@ -4,7 +4,7 @@ Last updated: 22 Dec 2026. **Feature freeze**: from now on only fixes from the l
 
 ## Full check (22 Dec 2026, branch `rtl-viewer`)
 
-The whole app was read through and then attacked with student-style projects, random designs compared with Icarus Verilog, and scripted misuse of the interface. Every problem below was reproduced first, then fixed, and has a test. **None of these fixes are in the v0.2.0-test installers.**
+The whole app was read through and then attacked with student-style projects, random designs compared with Icarus Verilog, and scripted misuse of the interface. Every problem below was reproduced first, then fixed, and has a test. They are in the test build 0.2.1 (`v0.2.1-test`); the 0.2.0 installers do not have them.
 
 ### Fixed: could lose or mix up work
 
