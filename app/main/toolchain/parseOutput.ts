@@ -78,7 +78,7 @@ export function parseYosysLog(log: string, virts: string[], toDisplay: (v: strin
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd();
     if (!line.trim()) continue;
-    let m = /^(.+?):(\d+)(?:\.\d+(?:-\d+\.\d+)?)?: (ERROR|Warning): (.*)$/.exec(line);
+    let m = /^(.+?):(\d+)(?:\.\d+(?:-\d+\.\d+)?)?: (ERROR|Warning):\s*(.*)$/.exec(line);
     if (m) {
       messages.push({
         severity: m[3] === 'ERROR' ? 'error' : 'warning',
@@ -89,7 +89,7 @@ export function parseYosysLog(log: string, virts: string[], toDisplay: (v: strin
       });
       continue;
     }
-    m = /^(ERROR|Warning): (.*)$/.exec(line);
+    m = /^(ERROR|Warning):\s*(.*)$/.exec(line);
     if (m) {
       let text = m[2];
       // Some messages continue on indented lines.
@@ -104,6 +104,7 @@ export function parseYosysLog(log: string, virts: string[], toDisplay: (v: strin
 /** Make Yosys internal names more readable: `\foo' -> 'foo', drop $proc$ ids. */
 export function tidyYosys(text: string): string {
   return text
+    .replace(/^multiple conflicting drivers for ([^:]+):/, (_, s: string) => `Signal "${s.replace(/\\/g, '')}" has more than one driver, which Quartus rejects unless they are tri-state:`)
     .replace(/`\\?([^']*)'/g, (_, s: string) => `'${s.replace(/\\/g, '')}'`)
     .replace(/\$proc\$[^']*?\$\d+/g, 'always block')
     .replace(/: \$auto\$[^\s]*$/, '')

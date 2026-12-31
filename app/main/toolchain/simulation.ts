@@ -7,7 +7,7 @@ import { isTestbenchModule, scanModules } from '../../shared/verilogScan';
 import { TOOLCHAIN } from './config';
 import { iverilogSimulate, stopAsFinish } from './iverilog';
 import { parseIverilogOutput } from './parseOutput';
-import { stageSources, virtToDisplay } from './sources';
+import { missingMessages, stageProject, virtToDisplay } from './sources';
 
 const HELPER_FILE = '__nanologic_sim.v';
 // Compiled first so files without `timescale use 1 ns units, like ModelSim
@@ -35,9 +35,10 @@ export async function simulateTestbench(
   const maxTimeNs = opts.maxTimeNs ?? project.simulation.maxTimeNs ?? TOOLCHAIN.simulation.defaultMaxTimeNs;
   const tbAbs = path.resolve(projectDir, testbench);
   const designAbs = project.designFiles.map((f) => path.resolve(projectDir, f)).filter((f) => f !== tbAbs);
-  const staged = await stageSources(projectDir, [...designAbs, tbAbs], opts.unsaved);
+  const stage = await stageProject(projectDir, [...designAbs, tbAbs], opts.unsaved);
+  const staged = stage.sources;
   const tb = staged[staged.length - 1];
-  const toDisplay = virtToDisplay(staged);
+  const toDisplay = virtToDisplay([...staged, ...stage.extras]);
 
   const tbModules = scanModules(tb.text);
   const tbModule = tbModules.find(isTestbenchModule) ?? tbModules.find((m) => m.ports.length === 0);
@@ -67,19 +68,23 @@ export async function simulateTestbench(
     { path: TIMESCALE_FILE, text: '`timescale 1ns/1ns\n' },
     ...staged.map((s) => ({ path: s.virt, text: stopAsFinish(s.text) })),
   ];
+  const sourceNames = files.map((f) => f.path);
+  files.push(...stage.extras.map((x) => ({ path: x.virt, text: x.kind === 'include' ? stopAsFinish(x.text) : x.text })));
   files.push({ path: HELPER_FILE, text: simulationHelper(tbModule.name, maxTimeNs, !hasOwnDump, vcdName) });
 
   const r = await iverilogSimulate(
     files,
-    files.map((f) => f.path),
+    [...sourceNames, HELPER_FILE],
     [vcdName],
     opts.timeoutMs ?? TOOLCHAIN.simulation.timeoutMs,
+    stage.systemVerilog,
   );
 
   const messages: Message[] = parseIverilogOutput(r.output, toDisplay, 'simulation', {
     runtime: r.stage === 'run',
     hidden: (line) => line.includes(HELPER_FILE) || line.includes(TIMESCALE_FILE),
   });
+  messages.unshift(...missingMessages(stage, 'simulation', r.stage === 'run' ? 'warning' : 'error'));
   let endReason: SimulationResult['endReason'];
   if (r.timedOut) {
     endReason = 'timeout';

@@ -98,7 +98,12 @@ export function generateVivadoExport(input: ExportInput): ExportOutput {
     messages.push({ severity: 'warning', text: `${board.name} support is experimental: not yet verified on hardware.`, source: 'export' });
   }
   const names = exportSourceNames(input.sources);
-  const files: ExportFile[] = input.sources.map((s) => ({ path: names.get(s.path)!, content: s.text }));
+  // Vivado finds memory files by name once they are in the project, so one copy (in src/) is enough.
+  const extras = (input.extras ?? []).filter((x) => x.path.startsWith('src/') || !input.extras!.some((y) => y.path === `src/${x.path}`));
+  const files: ExportFile[] = [
+    ...input.sources.map((s) => ({ path: names.get(s.path)!, content: s.text })),
+    ...extras.map((x) => ({ path: x.path, content: x.text })),
+  ];
   const pins = resolvePins(input.ports, project.pinAssignments, board);
   if (level >= 2) {
     const t = generatePinTable(
@@ -115,7 +120,7 @@ export function generateVivadoExport(input: ExportInput): ExportOutput {
       path: 'create_project.tcl',
       content: generateCreateProjectTcl(
         input,
-        input.sources.map((s) => names.get(s.path)!),
+        [...input.sources.map((s) => names.get(s.path)!), ...extras.map((x) => x.path)],
         xdcName,
       ),
     });

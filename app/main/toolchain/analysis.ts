@@ -9,8 +9,8 @@ import { buildHierarchy, scanModules } from '../../shared/verilogScan';
 import type { YosysDesign } from '../../shared/netsim/yosysJson';
 import { iverilogCompileOnly } from './iverilog';
 import { parseIverilogOutput, parseYosysLog } from './parseOutput';
-import { stageSources, virtToDisplay, type StagedSource } from './sources';
-import { runYosysCommands, yosysQuote } from './yosys';
+import { missingMessages, readVerilogCommand, stageProject, virtToDisplay, type StagedProject } from './sources';
+import { runYosysCommands } from './yosys';
 
 export type YosysRunner = typeof runYosysCommands;
 
@@ -32,21 +32,23 @@ export async function analyseProject(
     };
   }
   const files = project.designFiles.map((f) => path.resolve(projectDir, f));
-  let staged: StagedSource[];
+  let stage: StagedProject;
   try {
-    staged = await stageSources(projectDir, files, unsaved);
+    stage = await stageProject(projectDir, files, unsaved);
   } catch (e) {
     return {
       ok: false,
-      messages: [{ severity: 'error', text: `Could not read design files: ${(e as Error).message}`, source: 'analysis' }],
+      messages: [{ severity: 'error', text: (e as Error).message, source: 'analysis' }],
       ports: [],
       durationMs: Date.now() - t0,
     };
   }
-  const toDisplay = virtToDisplay(staged);
+  const staged = stage.sources;
+  const readable = [...staged, ...stage.extras.filter((x) => x.kind === 'include')];
+  const toDisplay = virtToDisplay(readable);
 
   // Hierarchy from the forgiving scanner, so it is available even with errors.
-  const scanned = staged.flatMap((s) => scanModules(s.text).map((module) => ({ module, file: s.display })));
+  const scanned = readable.flatMap((s) => scanModules(s.text).map((module) => ({ module, file: s.display })));
   const hierarchy = buildHierarchy(top, scanned);
   if (!scanned.some((m) => m.module.name === top)) {
     messages.push({
@@ -58,24 +60,26 @@ export async function analyseProject(
 
   // 1. Syntax and elaboration with Icarus Verilog.
   const iv = await iverilogCompileOnly(
-    staged.map((s) => ({ path: s.virt, text: s.text })),
+    Object.entries(stage.files).map(([p, text]) => ({ path: p, text })),
     staged.map((s) => s.virt),
     top,
+    stage.systemVerilog,
   );
   const ivMessages = parseIverilogOutput(iv.output, toDisplay, 'analysis');
   messages.push(...ivMessages);
-  if (!iv.ok && !ivMessages.some((m) => m.severity === 'error')) {
+  const missing = missingMessages(stage, 'analysis', iv.ok ? 'warning' : 'error');
+  messages.push(...missing.filter((m) => !iv.ok || /^Memory/.test(m.text)));
+  if (!iv.ok && !missing.length && !ivMessages.some((m) => m.severity === 'error')) {
     messages.push({ severity: 'error', text: `Compilation failed (${iv.stage}).`, source: 'analysis' });
   }
 
   // 2. Synthesis checks with Yosys (only once the code compiles, to avoid duplicate errors).
   let ports: TopPort[] = [];
   if (iv.ok) {
-    const fileMap = Object.fromEntries(staged.map((s) => [s.virt, s.text]));
     const y = await runYosys(
-      fileMap,
+      stage.files,
       [
-        `read_verilog ${staged.map((s) => yosysQuote(s.virt)).join(' ')}`,
+        readVerilogCommand(stage),
         `hierarchy -check -top ${top}`,
         'proc',
         'check',
@@ -85,7 +89,7 @@ export async function analyseProject(
     );
     const yMessages = parseYosysLog(
       y.log,
-      staged.map((s) => s.virt),
+      readable.map((s) => s.virt),
       toDisplay,
       'analysis',
     );

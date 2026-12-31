@@ -1,8 +1,8 @@
 // Compiles a flattened Yosys JSON netlist into a JavaScript cycle simulator.
 //
 // The netlist is expected to come from the script in VIRTUAL_BOARD_YOSYS_SCRIPT
-// (proc, flatten, memory_map, dffunmap, pmuxtree ...), which leaves a small set
-// of word-level cells. Each cell output becomes a JavaScript variable; signals up
+// (proc, flatten, memory_collect, dffunmap, pmuxtree ...), which leaves a small
+// set of word-level cells plus $mem_v2 cells, which are simulated as arrays. Each cell output becomes a JavaScript variable; signals up
 // to 32 bits wide are stored as unsigned numbers, wider ones as BigInts. The
 // combinational logic is emitted as straight-line code in topological order and
 // compiled with `new Function`, which is far faster than interpreting the netlist
@@ -78,8 +78,10 @@ export function virtualBoardYosysScript(top: string): string[] {
     'flatten',
     'opt_expr',
     'opt_clean',
-    'memory -nomap',
-    'memory_map',
+    // Memories stay whole (mapping a 4K RAM to flip-flops takes minutes). Without
+    // memory_dff every read port is combinational and its register stays a $dff.
+    'opt_mem',
+    'memory_collect',
     'opt -nodffe -nosdff',
     'dffunmap',
     'pmuxtree',
@@ -183,6 +185,45 @@ const IGNORED = new Set([
   '$specrule',
 ]);
 
+const UNSTABLE =
+  'The design does not settle: a signal keeps changing by itself. Look for logic that feeds back on itself, such as q = ~q without a clock.';
+
+interface MemoryInfo {
+  width: number;
+  size: number;
+  abits: number;
+  /** Lowest address, e.g. 2 for "reg [7:0] m [2:9]". */
+  offset: number;
+  init: bigint[];
+  readPorts: number;
+  writePorts: number;
+  writePolarity: boolean[];
+}
+
+function memoryInfo(name: string, cell: YosysCell): MemoryInfo {
+  const p = cell.parameters;
+  const bitsOf = (key: string, n: number) => {
+    const v = p[key];
+    const str = typeof v === 'string' ? v : (v ?? 0).toString(2);
+    return Array.from({ length: n }, (_, i) => str[str.length - 1 - i] === '1');
+  };
+  const width = paramInt(p.WIDTH);
+  const size = paramInt(p.SIZE);
+  const readPorts = paramInt(p.RD_PORTS);
+  const writePorts = paramInt(p.WR_PORTS);
+  if (bitsOf('RD_CLK_ENABLE', readPorts).some(Boolean) || bitsOf('WR_CLK_ENABLE', writePorts).some((on) => !on)) {
+    const src = parseSrcAttribute(cell.attributes?.src);
+    throw new NetlistError(`The memory "${name}" is written without a clock, which the virtual board does not support.`, src?.file, src?.line);
+  }
+  // INIT holds every word, the last one first; unset bits are "x". Yosys shortens an all-x value.
+  const text = typeof p.INIT === 'string' && /^[01xz]+$/.test(p.INIT) ? p.INIT.replace(/[xz]/g, '0') : '';
+  const init = Array.from({ length: size }, (_, i) => {
+    const end = text.length - i * width;
+    return end > 0 ? BigInt('0b' + text.slice(Math.max(0, end - width), end)) : 0n;
+  });
+  return { width, size, abits: paramInt(p.ABITS), offset: paramInt(p.OFFSET), init, readPorts, writePorts, writePolarity: bitsOf('WR_CLK_POLARITY', writePorts) };
+}
+
 interface StateCell {
   name: string;
   cell: YosysCell;
@@ -231,11 +272,34 @@ export function compileNetlist(design: YosysDesign, top: string, overrides: NetO
   }
 
   const ignoredCells = new Set<string>();
-  const combCells: { name: string; cell: YosysCell; y: Var }[] = [];
+  /** `gen` replaces genComb for values that are not a cell output of their own (memory reads). */
+  const combCells: { name: string; cell: YosysCell; y: Var; gen?: (deps: Set<Var>) => string }[] = [];
   const stateCells: StateCell[] = [];
+  const memories: { cell: YosysCell; m: MemoryInfo }[] = [];
   for (const [name, cell] of Object.entries(mod.cells)) {
     if (IGNORED.has(cell.type)) {
       ignoredCells.add(cell.type);
+      continue;
+    }
+    if (cell.type === '$mem_v2') {
+      const m = memoryInfo(name, cell);
+      const k = memories.length;
+      memories.push({ cell, m });
+      for (let r = 0; r < m.readPorts; r++) {
+        const v = newVar('r', m.width);
+        cell.connections.RD_DATA.slice(r * m.width, (r + 1) * m.width).forEach((b, i) => {
+          if (typeof b === 'number') driver.set(b, { v, bit: i });
+        });
+        combCells.push({
+          name: `${name} read port ${r}`,
+          cell,
+          y: v,
+          gen: (deps) => {
+            const addr = toNum(sig(cell.connections.RD_ADDR.slice(r * m.abits, (r + 1) * m.abits), deps));
+            return `(M${k}[(${addr}) - ${m.offset}] ?? ${zero(v.big)})`;
+          },
+        });
+      }
       continue;
     }
     const outPort = STATEFUL.has(cell.type) ? 'Q' : 'Y';
@@ -559,7 +623,7 @@ export function compileNetlist(design: YosysDesign, top: string, overrides: NetO
   const exprs: string[] = [];
   combCells.forEach((cc) => {
     const deps = new Set<Var>();
-    exprs.push(genComb(cc.name, cc.cell, cc.y, deps));
+    exprs.push(cc.gen ? cc.gen(deps) : genComb(cc.name, cc.cell, cc.y, deps));
     depsOf.push(deps);
   });
   const indeg = combCells.map(() => 0);
@@ -576,24 +640,38 @@ export function compileNetlist(design: YosysDesign, top: string, overrides: NetO
   const queue: number[] = [];
   indeg.forEach((d, i) => d === 0 && queue.push(i));
   const order: number[] = [];
-  while (queue.length) {
-    const i = queue.shift()!;
+  const placed = combCells.map(() => false);
+  // Feedback: either real (a latch built from gates) or only apparent, because a
+  // whole vector is one variable here (carry[4:1] = g | (p & carry[3:0])). Each
+  // loop is cut at one cell, and comb() repeats until the cut values are stable.
+  const cuts = new Set<number>();
+  const place = (i: number) => {
+    placed[i] = true;
     order.push(i);
-    for (const u of users[i]) if (--indeg[u] === 0) queue.push(u);
-  }
-  if (order.length !== combCells.length) {
-    const stuck = combCells.filter((_, i) => indeg[i] > 0);
-    const src = srcOf(stuck[0].cell);
-    throw new NetlistError(
-      `Combinational loop detected (involving ${stuck
-        .slice(0, 3)
-        .map((s) => s.name)
-        .join(', ')}). The virtual board cannot run designs with combinational feedback.`,
-      src?.file,
-      src?.line,
-    );
+    for (const u of users[i]) if (--indeg[u] === 0 && !placed[u]) queue.push(u);
+  };
+  let head = 0;
+  let firstOpen = 0;
+  while (order.length < combCells.length) {
+    if (head < queue.length) {
+      place(queue[head++]);
+      continue;
+    }
+    while (placed[firstOpen]) firstOpen++;
+    // Walk back through unplaced inputs until a cell repeats: that cell is on a loop.
+    let i = firstOpen;
+    const visited = new Set<number>();
+    while (!visited.has(i)) {
+      visited.add(i);
+      i = [...depsOf[i]].map((d) => varCell.get(d)).find((j) => j !== undefined && !placed[j])!;
+    }
+    cuts.add(i);
+    place(i);
   }
   for (const i of order) code.push(`${combCells[i].y.name} = ${exprs[i]};`);
+  // Stable once every cut cell, recomputed from the values of this pass, stays the same.
+  const stable = [...cuts].map((i) => `${combCells[i].y.name} === ${exprs[i]}`).join(' && ');
+  const loopSrc = cuts.size ? srcOf(combCells[[...cuts][0]].cell) : undefined;
 
   // Initial values come from the "init" attribute on the nets a register drives.
   const initOf = new Map<number, '0' | '1'>();
@@ -700,7 +778,34 @@ export function compileNetlist(design: YosysDesign, top: string, overrides: NetO
       }
     }
   });
-  void allOnes;
+
+  // Memories: write ports behave like flip-flops (sampled on the edge, then
+  // committed), in port order so that a later port wins.
+  const memArrays: { cur: Uint32Array | bigint[]; init: Uint32Array | bigint[] }[] = [];
+  memories.forEach(({ cell, m }, k) => {
+    const big = isBig(m.width);
+    const init: Uint32Array | bigint[] = big ? m.init : Uint32Array.from(m.init, Number);
+    memArrays.push({ cur: big ? [...m.init] : new Uint32Array(m.size), init });
+    stateDecls.push(`const M${k} = mems[${k}].cur, I${k} = mems[${k}].init;`);
+    resetLines.push(`for (let i = 0; i < ${m.size}; i++) M${k}[i] = I${k}[i];`);
+    const part = (port: string, p: number, w: number) => sig(cell.connections[port].slice(p * w, (p + 1) * w));
+    for (let p = 0; p < m.writePorts; p++) {
+      const id = `${k}_${p}`;
+      const clk = part('WR_CLK', p, 1).code;
+      const addr = toNum(part('WR_ADDR', p, m.abits));
+      const conv = (e: Expr) => (big ? toBig(e) : toNum(e));
+      const z = zero(big);
+      stateDecls.push(`let mc${id} = 0, ma${id} = 0, md${id} = ${z}, me${id} = ${z};`);
+      primeLines.push(`mc${id} = ${clk} ? 1 : 0; me${id} = ${z};`);
+      edgeLines.push(
+        `{ const c = ${clk} ? 1 : 0; if (c !== mc${id}) { mc${id} = c; if (c === ${m.writePolarity[p] ? 1 : 0}) { me${id} = ${conv(part('WR_EN', p, m.width))}; if (me${id} !== ${z}) { ma${id} = (${addr}) - ${m.offset}; md${id} = ${conv(part('WR_DATA', p, m.width))}; } } } }`,
+      );
+      const merged = `(M${k}[a] & ~me${id}) | (md${id} & me${id})`;
+      commitLines.push(
+        `if (me${id} !== ${z}) { const a = ma${id}; if (a >= 0 && a < ${m.size}) { const v = ${big ? merged : `(${merged}) >>> 0`}; if (v !== M${k}[a]) { M${k}[a] = v; changed = true; } } me${id} = ${z}; }`,
+      );
+    }
+  });
 
   const outputExprs = outputs.map((o) => ({ name: o.name, e: sig(mod.ports[o.name].bits) }));
 
@@ -739,7 +844,11 @@ function parB(v) { let p = 0; while (v) { p ^= Number(v & 1n); v >>= 1n; } retur
 function divfloorB(a, b) { if (b === 0n) return -1n; const q = a / b; return (a % b !== 0n && ((a < 0n) !== (b < 0n))) ? q - 1n : q; }
 function modfloorB(a, b) { if (b === 0n) return a; const r = a % b; return (r !== 0n && ((r < 0n) !== (b < 0n))) ? r + b : r; }
 function comb() {
-${code.join('\n')}
+${
+  cuts.size
+    ? `for (let pass = 0; pass < 2000; pass++) {\n${code.join('\n')}\nif (${stable}) return;\n}\nthrow new Error(${JSON.stringify(UNSTABLE)});`
+    : code.join('\n')
+}
 }
 function settle() {
   for (let iter = 0; iter < 10000; iter++) {
@@ -750,9 +859,10 @@ ${commitLines.join('\n')}
 ${levelLines.join('\n')}
     if (!changed) return;
   }
-  throw new Error('Design did not settle (oscillating latch or clock loop)');
+  throw new Error(${JSON.stringify(UNSTABLE)});
 }
 function reset() {
+${cuts.size ? combCells.map((c) => `${c.y.name} = ${zero(c.y.big)};`).join('\n') : ''}
 ${resetLines.join('\n')}
 ${constOverrides}
   comb();
@@ -783,11 +893,15 @@ return {
     net(n: string): SimValue;
   };
   try {
-    rt = new Function(body)();
+    rt = new Function('mems', body)(memArrays);
   } catch (e) {
     throw new NetlistError(`Internal error compiling the netlist: ${(e as Error).message}`);
   }
-  rt.reset();
+  try {
+    rt.reset();
+  } catch (e) {
+    throw new NetlistError((e as Error).message, loopSrc?.file, loopSrc?.line);
+  }
 
   return {
     top,

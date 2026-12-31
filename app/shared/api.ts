@@ -4,6 +4,7 @@ import type { BoardInputs, BoardOutputLevels, BoardWiringReport, DisplayFrame } 
 import type { SimNetInfo } from './netsim/compile';
 import type { Message } from './messages';
 import type { ExportLevel, NanoLogicProject } from './project';
+import type { RtlMode, RtlNetlistResult } from './rtl/netlist';
 import type { AnalysisResult, SimulationResult, TopPort } from './toolTypes';
 
 export interface OpenedProject {
@@ -95,6 +96,8 @@ export interface NanoLogicApi {
   pickSourceFiles(projectDir: string): Promise<string[]>;
 
   analyse(projectDir: string, project: NanoLogicProject, unsaved: Record<string, string>): Promise<AnalysisResult>;
+  /** Netlist for the RTL Viewer (RTL or gate-only view), hierarchy kept. */
+  rtlNetlist(projectDir: string, project: NanoLogicProject, mode: RtlMode, unsaved: Record<string, string>): Promise<RtlNetlistResult>;
   simulate(
     projectDir: string,
     project: NanoLogicProject,
@@ -112,7 +115,13 @@ export interface NanoLogicApi {
   onBoardState(cb: (state: BoardState) => void): () => void;
 
   /** Export for the board's vendor tool (Quartus or Vivado). */
-  exportProject(projectDir: string, project: NanoLogicProject, level: ExportLevel, destFolder: string): Promise<ExportResult>;
+  exportProject(
+    projectDir: string,
+    project: NanoLogicProject,
+    level: ExportLevel,
+    destFolder: string,
+    unsaved: Record<string, string>,
+  ): Promise<ExportResult>;
   showInFolder(absPath: string): void;
 
   /** Menu commands sent from the native menu (macOS) to the renderer. */

@@ -16,11 +16,19 @@ export interface ExportSource {
   text: string;
 }
 
+/** An included or memory file that has to travel with the sources. */
+export interface ExportExtra {
+  /** Where it goes inside the export folder, so that the names in the sources still work. */
+  path: string;
+  text: string;
+}
+
 export interface ExportInput {
   project: NanoLogicProject;
   board: BoardDefinition;
   ports: TopPort[];
   sources: ExportSource[];
+  extras?: ExportExtra[];
   level: ExportLevel;
   /** Fixed time for reproducible output (tests, examples). */
   date: Date;
@@ -146,7 +154,8 @@ export function generateQsf(input: ExportInput, sourceNames: string[], pins: Res
     'set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85',
     '',
     '# Source files',
-    ...sourceNames.map((s) => `set_global_assignment -name VERILOG_FILE ${q(s)}`),
+    ...sourceNames.map((s) => `set_global_assignment -name ${/\.sv$/i.test(s) ? 'SYSTEMVERILOG_FILE' : 'VERILOG_FILE'} ${q(s)}`),
+    ...(input.extras?.length ? ['set_global_assignment -name SEARCH_PATH src'] : []),
   ];
   if (hasSdc) lines.push(`set_global_assignment -name SDC_FILE ${q(`${project.name}.sdc`)}`);
   if (pins.length) {
@@ -225,7 +234,10 @@ export function generateExport(input: ExportInput): ExportOutput {
     source: 'export',
   }));
   const names = exportSourceNames(input.sources);
-  const files: ExportFile[] = input.sources.map((s) => ({ path: names.get(s.path)!, content: s.text }));
+  const files: ExportFile[] = [
+    ...input.sources.map((s) => ({ path: names.get(s.path)!, content: s.text })),
+    ...(input.extras ?? []).map((x) => ({ path: x.path, content: x.text })),
+  ];
   const pins = resolvePins(input.ports, project.pinAssignments, board);
   if (level >= 2) {
     const t = generatePinTable(input, pins);

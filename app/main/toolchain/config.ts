@@ -6,14 +6,14 @@ export const TOOLCHAIN = {
   yosys: {
     /** npm package providing Yosys compiled to WebAssembly (YoWASP). */
     packageName: '@yowasp/yosys',
-    /** Yosys frontend flags. Plain Verilog-2005 (a superset of the course's Verilog-2001). */
-    readVerilogFlags: [] as string[],
   },
   iverilog: {
     /** npm package providing Icarus Verilog (ivlpp, ivl, vvp) compiled to WebAssembly. */
     packageName: '@veriflow/iverilog-wasm',
     /** Language generation passed to iverilog (-g). */
     generation: '2005' as const,
+    /** Used instead when the project has SystemVerilog (.sv) files. */
+    systemVerilogGeneration: '2012' as const,
   },
   simulation: {
     /** Default maximum simulated time in nanoseconds, after which the run is stopped. */

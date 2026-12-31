@@ -7,7 +7,7 @@ Tick each step. If a step fails, stop that section, fill in a row of the failure
 1. Get the `dev` branch (or download it as a ZIP from GitHub) and copy these folders to a USB stick:
    - `examples/traffic-light-export/` (DE10-Lite, Quartus)
    - `examples/basys3-starter-export/` (Basys 3, Vivado)
-2. In NanoLogic, open **Home > Starter: counter and switches**, then **Export to Quartus**, level 3. Copy the `starter_quartus` folder to the stick.
+2. In NanoLogic, open **Home > DE10-Lite Starter**, then **Export to Quartus**, level 3. Copy the `starter_quartus` folder to the stick.
 3. Same starter, decimal-point test: in `top.v` change `assign HEX0[7] = 1'b1;` to `1'b0;`, save, export level 3 into a different folder, and copy it as `starter_dp_quartus`. Undo the change afterwards.
 
 ## DE10-Lite with Quartus Prime Lite 17.1

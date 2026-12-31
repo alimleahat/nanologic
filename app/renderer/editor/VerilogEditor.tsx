@@ -1,9 +1,10 @@
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { useEffect, useRef } from 'react';
-import { saveDoc, updateDocText } from '../state/actions';
+import { updateDocText } from '../state/actions';
 import { useStore, type Doc } from '../state/store';
 import { setActiveEditor } from './activeEditor';
 import { monaco } from './monacoSetup';
+import { tokens } from '../theme';
 
 type EditorDoc = Extract<Doc, { kind: 'editor' }>;
 
@@ -15,7 +16,6 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
   const onMount: OnMount = (editor) => {
     editorRef.current = editor;
     setActiveEditor(editor);
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveDoc(doc.id));
     applyMarkers();
     applyReveal();
   };
@@ -70,7 +70,7 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
         onMount={onMount}
         onChange={(v) => updateDocText(doc.id, v ?? '')}
         options={{
-          fontFamily: "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace",
+          fontFamily: tokens.font.mono,
           fontSize: 13,
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
@@ -80,6 +80,9 @@ export function VerilogEditor({ doc }: { doc: EditorDoc }) {
           automaticLayout: true,
           glyphMargin: false,
           lineNumbersMinChars: 4,
+          padding: { top: 8 },
+          roundedSelection: true,
+          bracketPairColorization: { enabled: false },
         }}
       />
     </div>
